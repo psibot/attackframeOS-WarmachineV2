@@ -1,0 +1,167 @@
+#!/usr/bin/env bash
+# af-sdr — AttackFrame Warmachine radio doctor.
+#
+#   af-sdr [status]           list connected SDRs, GPS receivers and Wi-Fi/BT radios
+#   af-sdr test               run each radio's own self-test (rtl_test, hackrf_info, …)
+#   af-sdr fix                blacklist the DVB-T driver that grabs RTL-SDRs, reload udev,
+#                             add you to plugdev/dialout (needs sudo)
+#   af-sdr sweep [a:b] [bin]  wideband survey to CSV (hackrf_sweep, else rtl_power)
+#                             a:b in MHz, default 24:1766; bin width in Hz, default 100000
+#   af-sdr bladerf            bladeRF firmware / FPGA status and how to flash them
+#   af-sdr signalsdr          Signal SDR Pro: probe its Pluto (libiio) and B210 (UHD) modes
+# Supported out of the box: RTL-SDR, HackRF One + Pro, bladeRF (all), Signal SDR Pro,
+# Airspy, LimeSDR, USRP/UHD, ADALM-Pluto, Ubertooth One, YARD Stick One.
+set -uo pipefail
+C=$'\e[38;2;0;240;255m'; M=$'\e[38;2;255;43;214m'; Y=$'\e[38;2;245;255;59m'; G=$'\e[38;2;0;255;179m'
+D=$'\e[38;2;90;110;140m'; R=$'\e[0m'
+SUDO=; ((EUID)) && SUDO=sudo
+OUTDIR=${AF_SIGINT_DIR:-$HOME/sigint}
+say()  { printf '%s>>%s %s\n' "$C" "$R" "$*"; }
+ok()   { printf '  %s✔%s %s\n' "$G" "$R" "$*"; }
+warn() { printf '  %s!%s %s\n' "$Y" "$R" "$*"; }
+have() { command -v "$1" >/dev/null 2>&1; }
+
+# vid:pid (prefix match) -> label
+KNOWN=(
+  "0bda:2838|RTL-SDR (RTL2832U)" "0bda:2832|RTL-SDR (RTL2832U)"
+  "1d50:6089|HackRF One" "1d50:6090|HackRF Pro" "1d50:604b|HackRF Jawbreaker" "1d50:cc15|HackRF (rad1o)" "1fc9:000c|HackRF (DFU/bootloader)"
+  "2cf0:5246|bladeRF (x40/x115)" "2cf0:5250|bladeRF 2.0 micro" "04b4:00f3|bladeRF (FX3 bootloader)"
+  "1d50:60a1|Airspy R2 / Mini" "03eb:800c|Airspy HF+"
+  "1d50:6108|LimeSDR" "0403:601f|LimeSDR Mini" "1d50:6107|LimeSDR Mini v2"
+  "2500:0020|Ettus USRP B210 (or Signal SDR Pro / B210 mode)" "2500:0021|Ettus USRP B2xx" "2500:0022|Ettus USRP B2xx" "2500:0002|Ettus USRP (FX3 boot)"
+  "0456:b673|ADALM-Pluto / Signal SDR Pro (Pluto mode)" "0456:b674|Signal SDR Pro"
+  "1df7:|SDRplay RSP" "1d50:6002|Ubertooth One" "1d50:605b|YARD Stick One" "1d50:6047|RfCat dongle" "1d50:6048|RfCat dongle" "0451:4715|cc1111 Rf dongle (legacy)"
+  "04d8:fb56|FUNcube Dongle Pro+" "04d8:fb31|FUNcube Dongle Pro" "16c0:05dc|KrakenSDR / misc"
+  "0bda:8812|ALFA AWUS036ACH (RTL8812AU)" "0e8d:7961|ALFA AWUS036AXML (MT7921AU)"
+  "1546:01a|u-blox GPS" "067b:2303|Prolific serial (often GPS)" "10c4:ea60|CP210x serial (often GPS)"
+  "1a86:7523|CH340 serial (often GPS)" "0e8d:3329|MediaTek GPS"
+)
+
+status() {
+  say "radios on USB"
+  local found=0 line id k
+  while read -r line; do
+    id=$(awk '{print $6}' <<< "$line")
+    for k in "${KNOWN[@]}"; do
+      if [[ $id == ${k%%|*}* ]]; then
+        printf '  %s%-34s%s %s%s%s\n' "$M" "${k#*|}" "$R" "$D" "$line" "$R"; found=1
+      fi
+    done
+  done < <(lsusb 2>/dev/null)
+  ((found)) || warn "no known SDR/GPS on USB (lsusb)"
+
+  say "Wi-Fi interfaces"
+  if have iw; then
+    local dev phy modes
+    while read -r dev phy; do
+      modes=$(iw phy "$phy" info 2>/dev/null | sed -n '/Supported interface modes/,/^\s*[A-Z]/p' | grep -c '\* monitor')
+      printf '  %s%-12s%s %s  monitor:%s\n' "$C" "$dev" "$R" "$phy" "$( ((modes)) && echo "${G}yes${R}" || echo "${D}no${R}")"
+    done < <(iw dev 2>/dev/null | awk '/^phy#/{p="phy"substr($1,5)} /Interface/{print $2, p}')
+  else warn "iw not installed"; fi
+
+  say "Bluetooth"
+  if have hciconfig; then hciconfig 2>/dev/null | awk '/^hci/{printf "  %s\n", $1}'; elif have bluetoothctl; then
+    bluetoothctl list 2>/dev/null | sed 's/^/  /'; fi
+
+  say "GPS"
+  if have gpspipe && timeout 4 gpspipe -w -n 6 2>/dev/null | grep -q '"class":"TPV"'; then ok "gpsd is reporting (af-gps for details)"
+  else warn "no gpsd data — plug a GPS in, then: af-gps"; fi
+
+  say "drivers"
+  if lsmod 2>/dev/null | grep -q '^dvb_usb_rtl28xxu'; then warn "dvb_usb_rtl28xxu loaded: it steals RTL-SDRs — run: af-sdr fix"
+  else ok "DVB-T driver not loaded"; fi
+  id -nG | grep -qw plugdev && ok "$(id -un) is in plugdev" || warn "$(id -un) is not in plugdev — run: af-sdr fix"
+}
+
+run_test() {   # run_test <label> <cmd...>
+  have "$2" || return 0
+  printf '%s── %s%s\n' "$M" "$1" "$R"
+  timeout 12 "${@:2}" 2>&1 | head -n 25
+}
+
+test_all() {
+  run_test "RTL-SDR" rtl_test -t
+  run_test "HackRF (One/Pro)" hackrf_info
+  run_test "Airspy" airspy_info
+  run_test "Airspy HF+" airspyhf_info
+  run_test "bladeRF" bladeRF-cli -p
+  run_test "LimeSDR" LimeUtil --find
+  run_test "USRP / Signal SDR Pro (B210)" uhd_find_devices
+  run_test "ADALM-Pluto / Signal SDR Pro (iio)" iio_info -s
+  run_test "SoapySDR (all)" SoapySDRUtil --find
+  run_test "Ubertooth" ubertooth-util -v
+  # non-interactive YARD Stick One probe (rfcat -i is an interactive shell)
+  have rfcat && { printf '%s── YARD Stick One%s\n' "$M" "$R"; timeout 12 python3 -c \
+    'import rflib; d=rflib.RfCat(); print("YS1 firmware:", d.getBuildInfo().decode(errors="replace")); d.setModeIDLE()' 2>&1 | head -n 6; }
+}
+
+fix() {
+  say "blacklisting the DVB-T drivers that claim RTL2832U sticks"
+  printf 'blacklist dvb_usb_rtl28xxu\nblacklist rtl2832\nblacklist rtl2830\nblacklist rtl2832_sdr\n' \
+    | $SUDO tee /etc/modprobe.d/attackframe-rtlsdr.conf >/dev/null
+  $SUDO modprobe -r dvb_usb_rtl28xxu rtl2832_sdr rtl2832 2>/dev/null && ok "driver unloaded" || true
+  local u=${SUDO_USER:-$(id -un)} g
+  for g in plugdev dialout bluetooth wireshark kismet; do
+    getent group "$g" >/dev/null && $SUDO usermod -aG "$g" "$u"
+  done
+  ok "$u added to plugdev/dialout/bluetooth/wireshark/kismet (log out and in to apply)"
+  # build the out-of-kernel RTL8812AU driver (ALFA AWUS036ACH) if it isn't built yet
+  if have dkms && ! { modinfo 88XXau >/dev/null 2>&1 || modinfo 8812au >/dev/null 2>&1; }; then
+    if $SUDO dkms status 2>/dev/null | grep -qi '8812au\|88xxau'; then
+      say "building the RTL8812AU driver (ALFA AWUS036ACH)"; $SUDO dkms autoinstall 2>&1 | tail -3 || true
+    fi
+  fi
+  $SUDO udevadm control --reload-rules && $SUDO udevadm trigger --subsystem-match=usb
+  ok "udev rules reloaded — replug your radios"
+}
+
+# bladeRF needs matching firmware (FX3) + FPGA bitstream; the packages install them to
+# /usr/share/Nuand/bladeRF. Report what's present and flash on request.
+bladerf_fw() {
+  have bladeRF-cli || { warn "bladeRF-cli not installed (apt install bladerf)"; return 1; }
+  say "bladeRF firmware / FPGA"
+  local d=/usr/share/Nuand/bladeRF f
+  for f in "$d"/*.img "$d"/*.rbf; do [[ -e $f ]] && printf '  %s%s%s\n' "$D" "${f##*/}" "$R"; done
+  bladeRF-cli -e 'version' -e 'info' 2>&1 | sed 's/^/  /' | head -n 20
+  printf '  %sflash FPGA:%s bladeRF-cli -l %s/hostedxA4.rbf   %sflash FW:%s bladeRF-cli -f %s/bladeRF_fw.img\n' \
+    "$C" "$R" "$d" "$C" "$R" "$d"
+}
+
+# SignalSDR Pro (AD9361): runs as an ADALM-Pluto (libiio) or a USRP B210 (UHD). Point it out.
+signalsdr() {
+  say "Signal SDR Pro — compatibility modes"
+  printf '  Pluto mode (libiio, usually ip:192.168.2.1 or usb): '; have iio_info && echo "iio_info -u ip:192.168.2.1" || echo "install libiio-utils"
+  have iio_info && { iio_info -s 2>&1 | sed 's/^/    /' | head -n 10; }
+  printf '  B210 mode (UHD):  '; have uhd_find_devices && echo "uhd_find_devices" || echo "install uhd-host"
+  have uhd_find_devices && { timeout 10 uhd_find_devices 2>&1 | sed 's/^/    /' | head -n 12; }
+  printf '  %snote%s SignalSDR Pro presents as Pluto/B210; GQRX/GNU Radio/SDR++ reach it through SoapySDR, libiio or UHD.\n' "$Y" "$R"
+  printf '  %sUHD FPGA images:%s sudo uhd_images_downloader   (needed for B210 mode)\n' "$C" "$R"
+}
+
+sweep() {
+  local range=${1:-24:1766} bin=${2:-100000} a b out
+  a=${range%%:*}; b=${range##*:}
+  mkdir -p "$OUTDIR/sweeps"
+  out=$OUTDIR/sweeps/sweep-${a}-${b}MHz-$(date +%Y%m%d-%H%M%S).csv
+  if have hackrf_sweep && hackrf_info >/dev/null 2>&1; then
+    say "hackrf_sweep ${a}-${b} MHz, ${bin} Hz bins -> $out  (Ctrl-C to stop)"
+    hackrf_sweep -f "$a:$b" -w "$bin" -r "$out"
+  elif have rtl_power; then
+    say "rtl_power ${a}-${b} MHz, ${bin} Hz bins, 10 s integration -> $out  (Ctrl-C to stop)"
+    rtl_power -f "${a}M:${b}M:${bin}" -i 10 -g 40 "$out"
+  else
+    warn "need a HackRF (hackrf_sweep) or an RTL-SDR (rtl_power)"; return 1
+  fi
+  say "saved $out"
+}
+
+case ${1:-status} in
+  status) status ;;
+  test)   test_all ;;
+  fix)    fix ;;
+  sweep)  shift; sweep "$@" ;;
+  bladerf) bladerf_fw ;;
+  signalsdr|signal) signalsdr ;;
+  -h|--help|help) awk 'NR==1{next} /^#/{sub(/^# ?/,"");print;next} {exit}' "$0" ;;
+  *) echo "usage: af-sdr [status|test|fix|sweep a:b [bin]|bladerf|signalsdr]" >&2; exit 2 ;;
+esac
