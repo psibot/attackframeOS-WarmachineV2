@@ -63,4 +63,13 @@ KERNEL=="ttyACM*", ATTRS{idVendor}=="1d50", ATTRS{idProduct}=="605b", ENV{ID_MM_
 # (af-pineapple), not a fixed id here. af-pineapple sets the interface unmanaged and
 # configures host networking / internet sharing.
 
+# ---- Hak5 Bash Bunny (USB attack/automation gadget) ----
+# Default arming mode is a composite ECM/RNDIS NIC + serial console + mass-storage "udisk" at
+# f000:1234 (MAN_HAK5 PROD_BASHBUNNY). The Bunny is root@172.16.64.1 on 172.16.64.0/24 and
+# af-bunny does host networking, SSH, internet sharing and payload deploy. Keep ModemManager
+# off the serial console. In attack mode a payload can set any VID/PID (e.g. HID 05ac:021e),
+# so af-bunny finds the Bunny by its gateway at runtime, not a fixed id here.
+SUBSYSTEMS=="usb", ATTRS{idVendor}=="f000", ATTRS{idProduct}=="1234", MODE:="0660", GROUP="plugdev", SYMLINK+="bashbunny", TAG+="uaccess", ENV{ID_MM_DEVICE_IGNORE}="1"
+KERNEL=="ttyACM*", ATTRS{idVendor}=="f000", ATTRS{idProduct}=="1234", ENV{ID_MM_DEVICE_IGNORE}="1"
+
 LABEL="af_hw_end"

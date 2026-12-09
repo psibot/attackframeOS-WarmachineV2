@@ -63,6 +63,7 @@ Drivers, firmware and udev rules ship in the image — plug the device in and it
 | **Hak5 WiFi Pineapple** (Mark IV–VII, Nano, Tetra, Enterprise) | recognised as a USB-Ethernet gadget; `af-pineapple` sets up host networking and optional internet sharing, and opens the web UI |
 | **Flipper Zero** | `qFlipper` desktop app + udev rules (serial `0483:5740` and DFU `0483:df11`); `af-flipper` gives a serial CLI, one-shot commands, and a screen capture over USB. ModemManager is kept off its port |
 | **USB Rubber Ducky** (classic + 2022) | `af-ducky` compiles DuckyScript to `inject.bin` and deploys it to the microSD. It uses the Hak5 `duckencoder.jar` or a built-in DuckyScript 1.0 encoder, so it works offline. DuckyScript 3.0 control-flow still needs Hak5 Payload Studio |
+| **Hak5 Bash Bunny** (Mark I/II) | in arming mode it's a USB-Ethernet gadget + serial console + mass-storage udisk at `root@172.16.64.1`; `af-bunny` sets up host networking, SSH and optional internet sharing, and deploys payloads to the udisk (`switch1`/`switch2`). udev rule for the default `f000:1234` arming gadget keeps ModemManager off its serial port. Payloads come from the Hak5 [`bashbunny-payloads`](https://github.com/hak5/bashbunny-payloads) library |
 | **Ubertooth One** | `ubertooth` tools + udev; Bluetooth/BLE sniffing (also a Kismet capture source) |
 | **YARD Stick One** | **RfCat** (installed from PyPI — not in Ubuntu) + udev; ModemManager is kept off the CDC-ACM port. `rfcat -r` or the RFCAT launcher |
 
@@ -83,6 +84,7 @@ Also covered by the same rules: Airspy, LimeSDR, Ettus USRP B2xx, ADALM-Pluto, F
 | `af-pineapple` | Hak5 WiFi Pineapple (all versions): find the USB-Ethernet NIC, configure it, open the UI, `share` your uplink to it |
 | `af-flipper` | Flipper Zero: `qFlipper`, `af-flipper cli` (serial shell), `af-flipper cmd "device_info"`, `af-flipper screenshot` |
 | `af-ducky` | USB Rubber Ducky: `af-ducky run payload.txt` encodes DuckyScript → `inject.bin` and copies it to the SD card; `af-ducky new` for a starter |
+| `af-bunny` | Hak5 Bash Bunny: `af-bunny` connects (host net + `ssh root@172.16.64.1`), `af-bunny share` shares your uplink, `af-bunny deploy <dir> switch1` copies a payload to the udisk, `af-bunny payloads`/`new` browse the library and scaffold one |
 | `af-gps` | point gpsd at a USB GPS and show `cgps`; `af-gps fix` prints a one-line position |
 | `af-wardrive start [-i wlan1] [-b] [-r] [-a] [-n name]` | Kismet session with GPS in `~/wardrive/<date>`. Wi-Fi radios are picked automatically, never your uplink. Optional Bluetooth, rtl_433 and ADS-B sources |
 | `af-wardrive stop` | stop Kismet and export **WiGLE CSV** (`.csv.gz`), **KML** and pcapng |
