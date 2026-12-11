@@ -9,3 +9,6 @@ out/
 
 # build logs
 *.log
+
+# MkDocs documentation build output
+site/

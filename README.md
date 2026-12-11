@@ -7,6 +7,31 @@ A cyberpunk penetration-testing distro: an **Ubuntu** base with a neon-HUD **GNO
  █▀█  █   █  █▀█ █▄▄ █ █ ▞▞ █▀  █▀▄ █▀█ █ ▀ █ ██▄
 ```
 
+> **Only use AttackFrameOS and its tooling against systems, networks and signals you
+> own or are explicitly authorised to test.** Transmit and capture only where you are
+> licensed and permitted to.
+
+## Documentation
+
+Full documentation lives in [`docs/`](docs/) and is published as a MkDocs Material
+site at **<https://psibot.github.io/attackframeOS-WarmachineV2/>**.
+
+It covers the [architecture](docs/architecture.md), the
+[ISO build](docs/build.md), [installing to disk](docs/install.md), the
+[Kali](docs/kali.md) and [BlackArch](docs/blackarch.md) tool layers in detail
+(repos/keyrings, bootstrap, metapackages/groups, and how they coexist), the native
+[SDR / SIGINT / wardriving](docs/sigint.md) layer and
+[supported hardware](docs/hardware.md), [first boot & post-install](docs/post-install.md),
+[hardening & security posture](docs/hardening.md), and [usage](docs/usage.md).
+
+Build or preview the docs locally:
+
+```bash
+pip install -r requirements-docs.txt   # or: mkdocs + mkdocs-material
+mkdocs serve                           # http://127.0.0.1:8000
+mkdocs build --strict                  # one-shot build into site/ (CI uses --strict)
+```
+
 ## Why containers?
 
 Kali is Debian (`.deb`/apt) and BlackArch is Arch (`.pkg.tar.zst`/pacman). Their packages can't share one root filesystem without breaking each other's libraries, and neither should break the host. AttackFrame keeps the host a clean Ubuntu LTS and puts each tool distro in its own box:
