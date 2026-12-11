@@ -1,0 +1,186 @@
+#!/usr/bin/env bash
+# af-bunny — host-side helper for the Hak5 Bash Bunny (USB attack/automation platform).
+#
+# In arming mode the Bash Bunny is a composite USB gadget: an ECM/RNDIS NIC + a serial
+# console + a mass-storage "udisk". It lives on 172.16.64.0/24 as root@172.16.64.1 and
+# expects its uplink from the host at 172.16.64.64. This handles the host side — bring up
+# the interface, reach the Bunny, optionally share your internet, and deploy payloads to the
+# udisk (payloads/switch1|switch2), the way af-ducky deploys inject.bin to the Ducky.
+#
+#   af-bunny                        connect: find the Bunny NIC, configure the host, show access
+#   af-bunny status                 show the Bunny interface, reachability and sharing state
+#   af-bunny ssh                    ssh root@172.16.64.1  (default password: hak5bunny)
+#   af-bunny share [--on|--off]     NAT your uplink to the Bunny (internet sharing)
+#   af-bunny deploy <payload-dir> [switch1|switch2] [mountpoint]   copy a payload to the udisk
+#   af-bunny payloads [filter]      list payloads from a bashbunny-payloads library
+#   af-bunny new <name>             scaffold a new payload directory (payload.txt)
+#   af-bunny ip <gw>                use a non-default Bunny gateway
+#
+# The default arming gadget enumerates as f000:1234 (MAN_HAK5 PROD_BASHBUNNY); in attack mode
+# a payload can set any VID/PID, so the Bunny is found by its gateway at runtime, not a fixed id.
+# Use only on your own Bash Bunny and systems you are authorised to test.
+set -uo pipefail
+C=$'\e[38;2;0;240;255m'; M=$'\e[38;2;255;43;214m'; Y=$'\e[38;2;245;255;59m'; G=$'\e[38;2;0;255;179m'
+D=$'\e[38;2;90;110;140m'; R=$'\e[0m'
+SUDO=; ((EUID)) && SUDO=sudo
+GW=${AF_BUNNY_GW:-172.16.64.1}
+HOSTIP=${AF_BUNNY_HOSTIP:-172.16.64.64/24}
+say()  { printf '%s>>%s %s\n' "$C" "$R" "$*" >&2; }
+ok()   { printf '  %s✔%s %s\n' "$G" "$R" "$*"; }
+warn() { printf '  %s!%s %s\n' "$Y" "$R" "$*"; }
+have() { command -v "$1" >/dev/null 2>&1; }
+
+# Find the USB-Ethernet interface that is (or should be) the Bash Bunny.
+find_iface() {
+  local dev drv net
+  # 1) an interface that already has a route to the Bunny gateway
+  dev=$(ip -o route get "$GW" 2>/dev/null | awk '{for(i=1;i<NF;i++) if($i=="dev"){print $(i+1); exit}}')
+  [[ -n $dev ]] && { echo "$dev"; return 0; }
+  # 2) a USB NIC using the gadget drivers (cdc_ether / rndis / cdc_ncm over USB)
+  for net in /sys/class/net/*; do
+    dev=${net##*/}
+    [[ -d $net/wireless || $dev == lo ]] && continue
+    readlink -f "$net/device" 2>/dev/null | grep -q '/usb' || continue
+    drv=$(basename "$(readlink -f "$net/device/driver" 2>/dev/null)" 2>/dev/null)
+    case $drv in cdc_ether|rndis_host|cdc_ncm|cdc_subset) echo "$dev"; return 0 ;; esac
+  done
+  return 1
+}
+
+uplink_iface() {
+  local up
+  up=$(ip -o route show default 2>/dev/null | awk '{for(i=1;i<NF;i++) if($i=="dev"){print $(i+1); exit}}')
+  [[ $up != "$1" ]] && echo "$up"
+}
+
+configure() {
+  local dev=$1
+  have nmcli && $SUDO nmcli device set "$dev" managed no >/dev/null 2>&1 || true
+  $SUDO ip link set "$dev" up
+  $SUDO ip addr replace "$HOSTIP" dev "$dev"
+  ok "$dev up, host $HOSTIP on the Bunny subnet"
+}
+
+connect() {
+  local dev; dev=$(find_iface) || { warn "no Bash Bunny USB-Ethernet interface found — switch the Bunny to arming mode, plug it in and wait ~15 s, then retry"; return 1; }
+  say "Bash Bunny interface: $dev"
+  configure "$dev"
+  if ping -c1 -W2 "$GW" >/dev/null 2>&1; then
+    ok "reachable at $GW"
+    printf '  %sssh%s  root@%s   %s(default password: hak5bunny)%s\n' "$C" "$R" "$GW" "$D" "$R"
+    printf '  %sudisk%s deploy payloads with: af-bunny deploy <dir> switch1\n' "$C" "$R"
+  else
+    warn "no reply from $GW yet (give the Bunny ~30 s after the LED settles; check the gateway with: af-bunny ip <gw>)"
+  fi
+}
+
+status() {
+  local dev; dev=$(find_iface) || { printf '%s◢ no Bash Bunny interface%s\n' "$D" "$R"; return 0; }
+  printf '%s◢ Bash Bunny%s  iface %s  gw %s\n' "$M" "$R" "$dev" "$GW"
+  ip -4 addr show "$dev" | sed -n 's/^\s*inet /  ip /p'
+  ping -c1 -W2 "$GW" >/dev/null 2>&1 && ok "ssh root@$GW reachable" || warn "$GW not answering"
+  $SUDO iptables -t nat -C POSTROUTING -s "${GW%.*}.0/24" -j MASQUERADE 2>/dev/null \
+    && ok "internet sharing is ON" || printf '  %sinternet sharing off (af-bunny share --on)%s\n' "$D" "$R"
+}
+
+share() {
+  local mode=${1:---on} dev up net="${GW%.*}.0/24"
+  dev=$(find_iface) || { warn "no Bash Bunny interface"; return 1; }
+  up=$(uplink_iface "$dev")
+  if [[ $mode == --off ]]; then
+    $SUDO iptables -t nat -D POSTROUTING -s "$net" -j MASQUERADE 2>/dev/null
+    $SUDO iptables -D FORWARD -i "$dev" -j ACCEPT 2>/dev/null
+    $SUDO iptables -D FORWARD -o "$dev" -m state --state RELATED,ESTABLISHED -j ACCEPT 2>/dev/null
+    ok "internet sharing off"; return
+  fi
+  [[ -n $up ]] || { warn "no uplink interface with a default route — connect to the internet first"; return 1; }
+  say "sharing $up → $dev (Bunny subnet $net)"
+  $SUDO sysctl -q -w net.ipv4.ip_forward=1
+  $SUDO iptables -t nat -C POSTROUTING -s "$net" -o "$up" -j MASQUERADE 2>/dev/null \
+    || $SUDO iptables -t nat -A POSTROUTING -s "$net" -o "$up" -j MASQUERADE
+  $SUDO iptables -C FORWARD -i "$dev" -o "$up" -j ACCEPT 2>/dev/null \
+    || $SUDO iptables -A FORWARD -i "$dev" -o "$up" -j ACCEPT
+  $SUDO iptables -C FORWARD -i "$up" -o "$dev" -m state --state RELATED,ESTABLISHED -j ACCEPT 2>/dev/null \
+    || $SUDO iptables -A FORWARD -i "$up" -o "$dev" -m state --state RELATED,ESTABLISHED -j ACCEPT
+  ok "internet sharing on — the Bunny reaches the internet through ${HOSTIP%/*}"
+}
+
+# The Bash Bunny's mass-storage "udisk" holds the payloads/ tree (switch1 switch2 library
+# extensions) at its root. Find a writable removable mount that looks like it.
+find_udisk() {
+  local mp
+  while read -r _dev mp _; do
+    [[ $mp == /media/* || $mp == /mnt/* || $mp == /run/media/* ]] || continue
+    [[ -w $mp && -d $mp/payloads ]] || continue
+    echo "$mp"; return 0
+  done < <(findmnt -rn -t vfat,exfat,fat,ext4,ext3 -o SOURCE,TARGET 2>/dev/null)
+  return 1
+}
+
+deploy() {
+  local src=${1:?payload-dir} slot=${2:-switch1} mp=${3:-}
+  [[ -d $src ]] || { warn "no such payload directory: $src"; return 1; }
+  [[ -f $src/payload.txt ]] || warn "note: $src has no payload.txt (the Bunny runs payloads/<slot>/payload.txt)"
+  case $slot in switch1|switch2) ;; *) warn "slot must be switch1 or switch2 (got: $slot)"; return 2 ;; esac
+  [[ -n $mp ]] || mp=$(find_udisk) || { warn "no Bash Bunny udisk mounted — arm the Bunny, mount its storage (the one with a payloads/ folder), or pass the mountpoint"; return 1; }
+  local dest="$mp/payloads/$slot"
+  $SUDO mkdir -p "$dest"
+  if have rsync; then $SUDO rsync -a --delete "$src"/ "$dest"/
+  else $SUDO rm -rf "${dest:?}"/* 2>/dev/null; $SUDO cp -a "$src"/. "$dest"/; fi
+  sync && ok "deployed $src → $dest  (eject, set the switch to $slot, replug to run)"
+}
+
+# Locate a bashbunny-payloads library: env, common install paths, a mounted udisk, or cwd.
+find_library() {
+  local p
+  for p in "${AF_BASHBUNNY_PAYLOADS:-}" \
+           /usr/share/attackframe/bashbunny-payloads \
+           /opt/bashbunny-payloads "$HOME/bashbunny-payloads" \
+           "$(find_udisk 2>/dev/null)" .; do
+    [[ -n $p && -d $p/payloads/library ]] && { echo "$p/payloads/library"; return 0; }
+    [[ -n $p && -d $p/library ]] && { echo "$p/library"; return 0; }
+  done
+  return 1
+}
+
+list_payloads() {
+  local filter=${1:-} lib
+  lib=$(find_library) || { warn "no bashbunny-payloads library found — set AF_BASHBUNNY_PAYLOADS=/path/to/bashbunny-payloads, or run from inside one"; return 1; }
+  say "payloads in $lib"
+  find "$lib" -name payload.txt -printf '%h\n' 2>/dev/null | sed "s#^$lib/##" | sort \
+    | { [[ -n $filter ]] && grep -i -- "$filter" || cat; }
+}
+
+new_payload() {
+  local name=${1:?name}
+  [[ -e $name ]] && { warn "$name exists"; return 1; }
+  mkdir -p "$name"
+  cat > "$name/payload.txt" <<'EOF'
+REM AttackFrame Warmachine — Bash Bunny payload starter (authorised testing only)
+REM Set the attack mode(s) the payload needs, e.g. HID, STORAGE, ECM_ETHERNET, SERIAL.
+LED SETUP
+ATTACKMODE HID STORAGE
+LED ATTACK
+QUACK GUI r
+QUACK DELAY 300
+QUACK STRING notepad
+QUACK ENTER
+QUACK DELAY 500
+QUACK STRING Hello from AttackFrame. Authorised test only.
+LED FINISH
+EOF
+  ok "wrote $name/payload.txt — edit it, then: af-bunny deploy $name switch1"
+}
+
+case ${1:-connect} in
+  connect|"") connect ;;
+  status)  status ;;
+  share)   shift; share "${1:---on}" ;;
+  ssh)     exec ssh "root@$GW" ;;
+  deploy|arm) shift; deploy "$@" ;;
+  payloads|list) shift; list_payloads "$@" ;;
+  new)     shift; new_payload "$@" ;;
+  ip)      GW=${2:?gateway}; HOSTIP="${GW%.*}.64/24"; connect ;;
+  -h|--help|help) awk 'NR==1{next} /^#/{sub(/^# ?/,"");print;next} {exit}' "$0" ;;
+  *) echo "usage: af-bunny [connect|status|ssh|share [--on|--off]|deploy <dir> [switch1|switch2] [mnt]|payloads [filter]|new <name>|ip <gw>]" >&2; exit 2 ;;
+esac

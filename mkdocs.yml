@@ -1,0 +1,87 @@
+site_name: AttackFrameOS WarmachineV2
+site_description: >-
+  The official AttackFrameOS deployment — a DragonOS Resolute (Ubuntu 26.04) host
+  with a neon-HUD GNOME desktop, native SDR / SIGINT / wardriving layer, and the
+  full Kali and BlackArch arsenals running side by side as Docker boxes.
+site_url: https://psibot.github.io/attackframeOS-WarmachineV2/
+site_author: AttackFrame
+repo_url: https://github.com/psibot/attackframeOS-WarmachineV2
+repo_name: psibot/attackframeOS-WarmachineV2
+edit_uri: edit/main/docs/
+docs_dir: docs
+site_dir: site
+
+theme:
+  name: material
+  icon:
+    logo: material/skull-scan-outline
+    repo: fontawesome/brands/github
+  palette:
+    - media: "(prefers-color-scheme)"
+      toggle:
+        icon: material/brightness-auto
+        name: Switch to light mode
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: teal
+      accent: teal
+      toggle:
+        icon: material/weather-night
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: teal
+      accent: teal
+      toggle:
+        icon: material/weather-sunny
+        name: Switch to system preference
+  features:
+    - navigation.instant
+    - navigation.tracking
+    - navigation.sections
+    - navigation.top
+    - navigation.footer
+    - content.code.copy
+    - content.code.annotate
+    - toc.follow
+    - search.suggest
+    - search.highlight
+
+nav:
+  - Home: index.md
+  - Architecture: architecture.md
+  - Building the ISO: build.md
+  - Installing to disk: install.md
+  - Tool layers:
+      - Using Kali & BlackArch: tool-layers.md
+      - The Kali layer: kali.md
+      - The BlackArch layer: blackarch.md
+  - Warmachine radio layer:
+      - SDR / SIGINT / wardriving: sigint.md
+      - Supported hardware & drivers: hardware.md
+  - First boot & post-install: post-install.md
+  - Hardening & security posture: hardening.md
+  - Usage & examples: usage.md
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.inlinehilite
+  - pymdownx.snippets
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+  - pymdownx.tabbed:
+      alternate_style: true
+  - pymdownx.details
+
+plugins:
+  - search

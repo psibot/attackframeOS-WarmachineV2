@@ -1,0 +1,12 @@
+[Icon Theme]
+Name=AttackFrame-Warmachine
+Comment=AttackFrame OS Warmachine — radar/SIGINT HUD line-art icons
+Inherits=Papirus-Dark,Adwaita,hicolor
+Directories=scalable/apps
+
+[scalable/apps]
+Context=Applications
+Size=256
+MinSize=16
+MaxSize=512
+Type=Scalable

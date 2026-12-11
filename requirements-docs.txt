@@ -1,0 +1,8 @@
+# Documentation build dependencies (CI / GitHub Pages).
+# On the dev box these are already installed system-wide (mkdocs at ~/.local/bin);
+# this file is for the clean GitHub Actions runner. Pin as needed for reproducible
+# builds.
+#
+#   pip install -r requirements-docs.txt
+#   mkdocs build --strict
+mkdocs-material

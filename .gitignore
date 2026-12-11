@@ -1,0 +1,14 @@
+# build caches and work files (README: git-ignored)
+.cache/
+.work/
+
+# build outputs — large ISOs and their checksums, never commit
+out/
+*.iso
+*.iso.sha256
+
+# build logs
+*.log
+
+# MkDocs documentation build output
+site/
