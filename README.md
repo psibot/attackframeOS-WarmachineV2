@@ -13,8 +13,8 @@ A cyberpunk penetration-testing distro: an **Ubuntu** base with a neon-HUD **GNO
 
 ## Documentation
 
-Full documentation lives in [`docs/`](docs/) and is published as a MkDocs Material
-site at **<https://psibot.github.io/attackframeOS-WarmachineV2/>**.
+Full documentation lives in [`docs/`](docs/) and is published on the
+AttackFrame website at **<https://psibot.github.io/attackframeOS-scripts/os/>**.
 
 It covers the [architecture](docs/architecture.md), the
 [ISO build](docs/build.md), [installing to disk](docs/install.md), the

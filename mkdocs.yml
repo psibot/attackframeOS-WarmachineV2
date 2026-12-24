@@ -3,7 +3,7 @@ site_description: >-
   The official AttackFrameOS deployment — a DragonOS Resolute (Ubuntu 26.04) host
   with a neon-HUD GNOME desktop, native SDR / SIGINT / wardriving layer, and the
   full Kali and BlackArch arsenals running side by side as Docker boxes.
-site_url: https://psibot.github.io/attackframeOS-WarmachineV2/
+site_url: https://psibot.github.io/attackframeOS-scripts/os/
 site_author: AttackFrame
 repo_url: https://github.com/psibot/attackframeOS-WarmachineV2
 repo_name: psibot/attackframeOS-WarmachineV2

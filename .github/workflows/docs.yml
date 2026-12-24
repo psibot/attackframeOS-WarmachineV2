@@ -1,9 +1,8 @@
 name: Deploy docs
 
-# Builds the AttackFrameOS WarmachineV2 MkDocs Material site (strict) and publishes
-# it to GitHub Pages. The first run auto-enables Pages (build type: GitHub Actions)
-# if the org/repo permits it; otherwise set Settings -> Pages -> Source to
-# "GitHub Actions" once, by hand.
+# These docs are published at https://psibot.github.io/attackframeOS-scripts/os/
+# (that site collects them from docs/ here). This keeps the old address working by
+# publishing redirects, and still checks that the docs build.
 
 on:
   # Pages publishes from the default branch only (the github-pages environment is
@@ -17,6 +16,7 @@ on:
       - docs/**
       - mkdocs.yml
       - requirements-docs.txt
+      - scripts/docs-redirects.py
       - .github/workflows/docs.yml
   workflow_dispatch:
 
@@ -40,8 +40,10 @@ jobs:
           python-version: "3.x"
       - name: Install MkDocs Material
         run: pip install -r requirements-docs.txt
-      - name: Build the site (strict)
-        run: mkdocs build --strict
+      - name: Check the docs build (strict)
+        run: mkdocs build --strict --site-dir /tmp/docs-check
+      - name: Write the redirects
+        run: python scripts/docs-redirects.py
       - uses: actions/configure-pages@v5
         with:
           enablement: true
