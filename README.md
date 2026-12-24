@@ -111,7 +111,7 @@ Also covered by the same rules: Airspy, LimeSDR, Ettus USRP B2xx, ADALM-Pluto, F
 | `af-ducky` | USB Rubber Ducky: `af-ducky run payload.txt` encodes DuckyScript → `inject.bin` and copies it to the SD card; `af-ducky new` for a starter |
 | `af-bunny` | Hak5 Bash Bunny: `af-bunny` connects (host net + `ssh root@172.16.64.1`), `af-bunny share` shares your uplink, `af-bunny deploy <dir> switch1` copies a payload to the udisk, `af-bunny payloads`/`new` browse the library and scaffold one |
 | `af-gps` | point gpsd at a USB GPS and show `cgps`; `af-gps fix` prints a one-line position |
-| `af-wardrive start [-i wlan1] [-b] [-r] [-a] [-n name]` | Kismet session with GPS in `~/wardrive/<date>`. Wi-Fi radios are picked automatically, never your uplink. Optional Bluetooth, rtl_433 and ADS-B sources |
+| `af-wardrive start [-i wlan1] [-b] [-r] [-a] [-n name]` | Kismet session with GPS in `~/Documents/AttackFrame/wardrive/<date>`, never inside a git repo. Wi-Fi radios are picked automatically, never your uplink. Optional Bluetooth, rtl_433 and ADS-B sources |
 | `af-wardrive stop` | stop Kismet and export **WiGLE CSV** (`.csv.gz`), **KML** and pcapng |
 | `af-wardrive status` / `ui` | live device count + GPS fix / open the Kismet web UI (login pre-seeded, in `~/.config/attackframe/kismet-web.txt`) |
 | `af-wardrive export all --upload` | re-export every session; `--upload` sends the CSVs to your WiGLE account (`WIGLE_API_NAME`, `WIGLE_API_TOKEN`) |

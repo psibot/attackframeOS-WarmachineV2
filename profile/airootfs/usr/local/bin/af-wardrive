@@ -2,7 +2,8 @@
 # af-wardrive — Kismet + GPS wardriving sessions for AttackFrame Warmachine.
 #
 #   af-wardrive menu                         interactive menu (the app-grid launcher)
-#   af-wardrive start [opts]                 start a session in ~/wardrive/<date>[-name]
+#   af-wardrive start [opts]                 start a session in
+#                                            ~/Documents/AttackFrame/wardrive/<date>[-name]
 #       -i, --iface wlan1[,wlan2]            Wi-Fi radios (default: every monitor-capable
 #                                            interface except the one carrying your uplink)
 #       -b, --bt          add Bluetooth (hci0)      -u, --ubertooth   add an Ubertooth One
@@ -16,13 +17,17 @@
 #   af-wardrive ui                           open the Kismet web UI (starts Kismet if needed)
 #   af-wardrive list                         past sessions
 #
+# Recordings hold locations and network names, so sessions are never saved inside a git
+# repo. AF_OUTPUT moves the AttackFrame folder; AF_WARDRIVE_DIR moves only wardrives.
+#
 # Only collect from networks and areas you are permitted to survey.
 set -uo pipefail
 C=$'\e[38;2;0;240;255m'; M=$'\e[38;2;255;43;214m'; Y=$'\e[38;2;245;255;59m'; G=$'\e[38;2;0;255;179m'
 D=$'\e[38;2;90;110;140m'; R=$'\e[0m'
 SUDO=; ((EUID)) && SUDO=sudo
 ME=$(id -un)
-BASE=${AF_WARDRIVE_DIR:-$HOME/wardrive}
+BASE=${AF_WARDRIVE_DIR:-${AF_OUTPUT:-$HOME/Documents/AttackFrame}/wardrive}
+OLD_BASE=$HOME/wardrive   # where sessions were saved before
 CFG=${XDG_CONFIG_HOME:-$HOME/.config}/attackframe
 STATE=$CFG/wardrive.state
 WEB=$CFG/kismet-web.txt
@@ -31,7 +36,20 @@ say()  { printf '%s>>%s %s\n' "$C" "$R" "$*" >&2; }
 warn() { printf '%s!!%s %s\n' "$Y" "$R" "$*" >&2; }
 die()  { printf '%s!!%s %s\n' "$M" "$R" "$*" >&2; exit 1; }
 have() { command -v "$1" >/dev/null 2>&1; }
-mkdir -p "$BASE" "$CFG"
+mkdir -p "$CFG"
+
+check_base() {   # stop before capturing if the recordings could end up in a commit
+  local p=$BASE
+  while [[ ! -d $p ]]; do p=$(dirname "$p"); done
+  if git -C "$p" rev-parse --show-toplevel >/dev/null 2>&1; then
+    die "not saving to $BASE: it's inside a git repo. Set AF_WARDRIVE_DIR to a folder outside it."
+  fi
+}
+
+old_sessions() {
+  [[ $BASE != "$OLD_BASE" ]] && compgen -G "$OLD_BASE/*/" >/dev/null || return 0
+  warn "older sessions are still in $OLD_BASE. To move them: mkdir -p '$BASE' && mv '$OLD_BASE'/* '$BASE'/"
+}
 
 # shellcheck disable=SC1090
 running() { [[ -f $STATE ]] && . "$STATE" && [[ -n ${PID:-} && -d /proc/$PID ]]; }
@@ -63,6 +81,7 @@ web_creds() {
 start() {
   running && die "a session is already running ($DIR) — af-wardrive stop"
   have kismet || die "Kismet is not installed"
+  check_base
   local ifaces="" bt=0 uber=0 rtl=0 adsb=0 name="" gps=1
   while (($#)); do
     case $1 in
@@ -181,7 +200,7 @@ export_cmd() {
   [[ ${2:-} == --upload ]] && up=--upload
   if [[ $target == all ]]; then local d; for d in "$BASE"/*/; do export_dir "${d%/}" $up; done; return; fi
   [[ -n $target ]] || target=$(ls -1d "$BASE"/*/ 2>/dev/null | tail -1)
-  [[ -n $target ]] || die "no sessions in $BASE"
+  [[ -n $target ]] || { old_sessions; die "no sessions in $BASE"; }
   export_dir "${target%/}" $up
 }
 
@@ -203,6 +222,7 @@ list() {
     [[ -d $d ]] || continue
     printf '%s%-40s%s %s logs  %s\n' "$C" "$(basename "$d")" "$R" "$(ls "$d"/*.kismet 2>/dev/null | wc -l)" "$(du -sh "$d" | cut -f1)"
   done
+  old_sessions
 }
 
 menu() {
@@ -225,6 +245,6 @@ case ${1:-menu} in
   ui)     ui ;;
   list)   list ;;
   menu)   menu ;;
-  -h|--help|help) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//' ;;
+  -h|--help|help) sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//' ;;
   *) echo "usage: af-wardrive [menu|start|stop|status|export|ui|list]  (--help)" >&2; exit 2 ;;
 esac
