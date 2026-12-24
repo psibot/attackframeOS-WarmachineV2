@@ -145,16 +145,22 @@ status() {
   if running; then
     local up=$(( $(date +%s) - STARTED ))
     printf '%s◢ LIVE%s  %s  %s%02d:%02d:%02d%s\n' "$M" "$R" "$DIR" "$C" $((up / 3600)) $((up % 3600 / 60)) $((up % 60)) "$R"
+    # No backslashes in these: the shell passes them through and Python rejects them.
     api /system/status.json 2>/dev/null | python3 -c '
 import json, sys
 s = json.load(sys.stdin)
-print(f"  devices  {s.get(\"kismet.system.devices.count\", \"?\")}   memory {s.get(\"kismet.system.memory.rss\", 0) // 1024} MB")' \
+devices = s.get("kismet.system.devices.count", "?")
+memory = s.get("kismet.system.memory.rss", 0) // 1024
+print(f"  devices  {devices}   memory {memory} MB")' 2>/dev/null \
       || warn "web API not answering yet"
     api /datasource/all_sources.json 2>/dev/null | python3 -c '
 import json, sys
 for d in json.load(sys.stdin):
-    print(f"  source   {d.get(\"kismet.datasource.name\")}  {d.get(\"kismet.datasource.type_driver\", {}).get(\"kismet.datasource.driver.type\", \"\")}  "
-          f"{\"running\" if d.get(\"kismet.datasource.running\") else \"DOWN\"}  packets {d.get(\"kismet.datasource.num_packets\", 0)}")' 2>/dev/null
+    name = d.get("kismet.datasource.name")
+    kind = d.get("kismet.datasource.type_driver", {}).get("kismet.datasource.driver.type", "")
+    state = "running" if d.get("kismet.datasource.running") else "DOWN"
+    packets = d.get("kismet.datasource.num_packets", 0)
+    print(f"  source   {name}  {kind}  {state}  packets {packets}")' 2>/dev/null
   else
     printf '%s◢ idle%s\n' "$D" "$R"
   fi
